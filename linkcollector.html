@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LinkDrop — Resource Collector</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0a;
+    --bg2: #111111;
+    --bg3: #1a1a1a;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.15);
+    --text: #f0ede8;
+    --muted: #6b6760;
+    --accent: #c8f060;
+    --accent2: #60d0f0;
+    --accent3: #f060a0;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+    --radius: 12px;
+    --radius-sm: 7px;
+  }
+
+  html { background: var(--bg); color: var(--text); font-family: var(--font-head); }
+
+  body { min-height: 100vh; overflow-x: hidden; }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+  }
+
+  /* Grid bg */
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+  }
+
+  .page { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 0 24px 80px; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 28px 0 48px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 48px;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-mark {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .logo-mark svg { width: 18px; height: 18px; }
+
+  .logo-text { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+  .logo-text span { color: var(--accent); }
+
+  .header-badge {
+    font-family: var(--font-mono); font-size: 10px;
+    background: var(--bg3); border: 1px solid var(--border2);
+    padding: 5px 12px; border-radius: 20px; color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+
+  /* Hero */
+  .hero { margin-bottom: 44px; }
+
+  .hero h1 {
+    font-size: clamp(32px, 6vw, 52px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    margin-bottom: 12px;
+  }
+
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero h1 .dim { color: var(--muted); }
+
+  .hero p {
+    font-size: 15px;
+    color: var(--muted);
+    line-height: 1.7;
+    max-width: 480px;
+    font-family: var(--font-mono);
+    font-weight: 300;
+  }
+
+  /* Setup card */
+  .setup-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-bottom: 28px;
+    transition: border-color 0.2s;
+  }
+
+  .setup-card.connected { border-color: rgba(200, 240, 96, 0.3); }
+  .setup-card.conn-error { border-color: rgba(240, 96, 160, 0.3); }
+
+  .setup-top {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+  }
+
+  .setup-label {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+    flex: 1;
+  }
+
+  .conn-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted); flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  .conn-dot.ok { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .conn-dot.err { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+
+  .conn-status { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+  .input-row { display: flex; gap: 8px; }
+
+  .url-input {
+    flex: 1; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 10px 14px;
+    font-family: var(--font-mono); font-size: 12px; color: var(--text);
+    transition: border-color 0.2s; outline: none;
+  }
+  .url-input:focus { border-color: var(--border2); }
+  .url-input::placeholder { color: var(--muted); }
+
+  .btn-test {
+    background: var(--bg3); border: 1px solid var(--border2);
+    border-radius: var(--radius-sm); padding: 10px 16px;
+    font-family: var(--font-head); font-size: 12px; font-weight: 600;
+    color: var(--text); cursor: pointer; white-space: nowrap;
+    transition: all 0.15s; letter-spacing: 0.02em;
+  }
+  .btn-test:hover { border-color: var(--accent); color: var(--accent); }
+
+  .setup-hint {
+    margin-top: 12px; padding: 10px 14px;
+    background: rgba(200, 240, 96, 0.04);
+    border: 1px solid rgba(200, 240, 96, 0.12);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: 11px;
+    color: rgba(200, 240, 96, 0.6); line-height: 1.7;
+  }
+
+  .setup-hint a { color: var(--accent); text-decoration: none; }
+  .setup-hint a:hover { text-decoration: underline; }
+
+  /* Paste area */
+  .paste-wrap { position: relative; margin-bottom: 20px; }
+
+  .paste-label {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 10px; display: block;
+  }
+
+  .paste-area {
+    width: 100%; min-height: 200px;
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    font-family: var(--font-mono); font-size: 12.5px; font-weight: 300;
+    color: var(--text); line-height: 1.8; resize: vertical; outline: none;
+    transition: border-color 0.2s;
+  }
+  .paste-area:focus { border-color: var(--border2); }
+  .paste-area::placeholder { color: var(--muted); }
+
+  /* Actions */
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  .btn-main {
+    background: var(--accent); color: #0a0a0a;
+    border: none; border-radius: var(--radius-sm);
+    padding: 12px 28px; font-family: var(--font-head);
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    letter-spacing: -0.01em; transition: all 0.15s;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .btn-main:hover { background: #d4f570; transform: translateY(-1px); }
+  .btn-main:active { transform: translateY(0); }
+  .btn-main:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+  .btn-ghost {
+    background: transparent; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 12px 18px;
+    font-family: var(--font-head); font-size: 13px; font-weight: 600;
+    color: var(--muted); cursor: pointer; transition: all 0.15s;
+  }
+  .btn-ghost:hover { border-color: var(--border2); color: var(--text); }
+
+  .action-status {
+    font-family: var(--font-mono); font-size: 11px;
+    color: var(--muted); margin-left: auto;
+  }
+
+  /* Progress */
+  .progress-wrap { margin-top: 20px; display: none; }
+  .progress-track {
+    height: 2px; background: var(--bg3); border-radius: 2px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; background: var(--accent); border-radius: 2px;
+    transition: width 0.4s ease; width: 0%;
+  }
+  .progress-text {
+    font-family: var(--font-mono); font-size: 11px;
+    color: var(--muted); margin-top: 8px;
+  }
+
+  /* Results */
+  .results-section { margin-top: 40px; display: none; }
+
+  .results-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px; flex-wrap: wrap; gap: 10px;
+  }
+
+  .results-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+  }
+
+  .btn-sheet {
+    font-family: var(--font-mono); font-size: 11px;
+    background: transparent; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 6px 14px;
+    color: var(--muted); cursor: pointer; transition: all 0.15s;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .btn-sheet:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Stats row */
+  .stats-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    margin-bottom: 24px;
+  }
+
+  .stat-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 14px 16px;
+  }
+
+  .stat-val { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
+  .stat-val.accent { color: var(--accent); }
+  .stat-val.blue { color: var(--accent2); }
+  .stat-label { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  /* Link cards */
+  .link-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+    margin-bottom: 8px; transition: border-color 0.2s;
+    animation: slideIn 0.2s ease both;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .link-card.analyzing { border-color: rgba(96, 208, 240, 0.25); }
+  .link-card.saved { border-color: rgba(200, 240, 96, 0.25); }
+  .link-card.err { border-color: rgba(240, 96, 160, 0.2); }
+
+  .card-inner { display: flex; gap: 14px; align-items: flex-start; }
+
+  .card-body { flex: 1; min-width: 0; }
+
+  .card-title {
+    font-size: 14px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 4px; letter-spacing: -0.01em;
+  }
+
+  .card-url {
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 8px;
+  }
+
+  .card-desc {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 300;
+    color: rgba(240, 237, 232, 0.55); line-height: 1.6; margin-bottom: 10px;
+  }
+
+  .card-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .tag {
+    font-family: var(--font-mono); font-size: 10px;
+    padding: 3px 9px; border-radius: 20px;
+    border: 1px solid var(--border); color: var(--muted);
+    background: var(--bg3); letter-spacing: 0.02em;
+  }
+  .tag.cat { border-color: rgba(96, 208, 240, 0.25); color: var(--accent2); }
+  .tag.high { border-color: rgba(200, 240, 96, 0.3); color: var(--accent); }
+  .tag.low { color: var(--muted); }
+
+  .card-badge {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    padding: 4px 10px; border-radius: 20px; white-space: nowrap;
+    flex-shrink: 0; letter-spacing: 0.02em; margin-top: 2px;
+  }
+  .badge-pending { background: var(--bg3); color: var(--muted); border: 1px solid var(--border); }
+  .badge-analyzing {
+    background: rgba(96, 208, 240, 0.08); color: var(--accent2);
+    border: 1px solid rgba(96, 208, 240, 0.2);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  .badge-saved { background: rgba(200, 240, 96, 0.08); color: var(--accent); border: 1px solid rgba(200, 240, 96, 0.2); }
+  .badge-error { background: rgba(240, 96, 160, 0.08); color: var(--accent3); border: 1px solid rgba(240, 96, 160, 0.2); }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+  /* Spinner */
+  .spinner {
+    width: 14px; height: 14px; border: 1.5px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.7s linear infinite; flex-shrink: 0; margin-top: 4px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(8px);
+    background: var(--bg3); border: 1px solid var(--border2);
+    border-radius: var(--radius-sm); padding: 10px 20px;
+    font-family: var(--font-mono); font-size: 12px; color: var(--text);
+    opacity: 0; transition: all 0.25s; pointer-events: none; z-index: 999;
+    white-space: nowrap;
+  }
+  .toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Apps Script steps modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: none; align-items: center; justify-content: center;
+    z-index: 100; padding: 24px;
+  }
+  .modal-bg.open { display: flex; }
+
+  .modal {
+    background: var(--bg2); border: 1px solid var(--border2);
+    border-radius: var(--radius); padding: 32px; max-width: 560px; width: 100%;
+    max-height: 85vh; overflow-y: auto;
+  }
+
+  .modal h3 { font-size: 20px; font-weight: 700; margin-bottom: 6px; letter-spacing: -0.02em; }
+  .modal .modal-sub { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin-bottom: 24px; }
+
+  .step {
+    display: flex; gap: 14px; margin-bottom: 20px; align-items: flex-start;
+  }
+
+  .step-num {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: rgba(200, 240, 96, 0.1); border: 1px solid rgba(200, 240, 96, 0.3);
+    color: var(--accent); font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .step-body { flex: 1; }
+  .step-body strong { font-size: 13px; display: block; margin-bottom: 4px; }
+  .step-body p { font-family: var(--font-mono); font-size: 11px; color: var(--muted); line-height: 1.6; }
+
+  .code-block {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 14px 16px;
+    font-family: var(--font-mono); font-size: 11px; color: rgba(200, 240, 96, 0.8);
+    line-height: 1.7; margin: 12px 0; overflow-x: auto; white-space: pre;
+  }
+
+  .btn-copy-code {
+    font-family: var(--font-mono); font-size: 10px;
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 5px 12px;
+    color: var(--muted); cursor: pointer; transition: all 0.15s;
+    margin-bottom: 12px;
+  }
+  .btn-copy-code:hover { border-color: var(--accent); color: var(--accent); }
+
+  .modal-close {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 11px;
+    font-family: var(--font-head); font-size: 13px; font-weight: 600;
+    color: var(--muted); cursor: pointer; margin-top: 8px; transition: all 0.15s;
+  }
+  .modal-close:hover { border-color: var(--border2); color: var(--text); }
+
+  @media (max-width: 600px) {
+    .stats-row { grid-template-columns: repeat(2, 1fr); }
+    .hero h1 { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <header>
+    <div class="logo">
+      <div class="logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 3L3 8V16L12 21L21 16V8L12 3Z" stroke="#0a0a0a" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M12 3V21M3 8L21 8" stroke="#0a0a0a" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <span class="logo-text">Link<span>Drop</span></span>
+    </div>
+    <div class="header-badge">personal resource vault</div>
+  </header>
+
+  <div class="hero">
+    <h1>Dump links.<br/><em>AI sorts them.</em><br/><span class="dim">Sheet saves them.</span></h1>
+    <p>Paste any WhatsApp dump or raw URLs. AI analyzes each one and appends directly to your Google Sheet — forever.</p>
+  </div>
+
+  <!-- Setup card -->
+  <div class="setup-card" id="setupCard">
+    <div class="setup-top">
+      <span class="setup-label">Google Sheets connection</span>
+      <div class="conn-dot" id="connDot"></div>
+      <span class="conn-status" id="connStatus">not connected</span>
+    </div>
+    <div class="input-row">
+      <input type="text" class="url-input" id="webhookUrl"
+        placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec"
+        oninput="onUrlInput()" />
+      <button class="btn-test" onclick="testConnection()">Test</button>
+      <button class="btn-test" onclick="openModal()" style="border-color:rgba(200,240,96,0.3);color:var(--accent)">Setup guide</button>
+    </div>
+    <div class="input-row" style="margin-top:10px;align-items:center;">
+      <select id="llmProvider" class="url-input" style="max-width:160px;padding:8px;font-size:12px;" onchange="onLLMInput()">
+        <option value="">Default (Anthropic)</option>
+        <option value="groq">Groq</option>
+        <option value="custom">Custom endpoint</option>
+      </select>
+      <input type="text" class="url-input" id="llmEndpoint" placeholder="Optional LLM endpoint URL (full)"
+        oninput="onLLMInput()" />
+      <input type="text" class="url-input" id="llmKey" placeholder="Paste LLM API key (gsk_... or token)"
+        oninput="onLLMInput()" />
+    </div>
+    <div class="setup-hint" id="setupHint">
+      No Apps Script URL yet? Click <strong>Setup guide</strong> above — takes 3 minutes, works forever after that.
+    </div>
+  </div>
+
+  <!-- Paste area -->
+  <label class="paste-label" for="rawInput">Paste your links or WhatsApp dump</label>
+  <div class="paste-wrap">
+    <textarea class="paste-area" id="rawInput"
+      placeholder="Paste anything here — WhatsApp messages, raw URLs, mixed text, timestamps, emojis...
+
+[11:48 am] Manish: https://resources.criodo.com/resources/attention-mechanism-math/
+Hey here's the DSA sheet: https://docs.google.com/document/d/1usUSR...
+System design primer: https://github.com/donnemartin/system-design-primer
+Netflix tech blog https://netflixtechblog.com"></textarea>
+  </div>
+
+  <div class="actions">
+    <button class="btn-main" id="mainBtn" onclick="startFlow()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      Analyze + save to Sheets
+    </button>
+    <button class="btn-ghost" onclick="clearAll()">Clear</button>
+    <span class="action-status" id="actionStatus"></span>
+  </div>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="results-section" id="resultsSection">
+    <div class="results-head">
+      <span class="results-title">Analyzed links</span>
+      <button class="btn-sheet" id="openSheetBtn" onclick="openSheet()">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        Open sheet
+      </button>
+    </div>
+
+    <div class="stats-row" id="statsRow">
+      <div class="stat-card"><div class="stat-val" id="statTotal">0</div><div class="stat-label">links found</div></div>
+      <div class="stat-card"><div class="stat-val accent" id="statSaved">0</div><div class="stat-label">saved to sheet</div></div>
+      <div class="stat-card"><div class="stat-val blue" id="statHigh">0</div><div class="stat-label">high priority</div></div>
+      <div class="stat-card"><div class="stat-val" id="statCat" style="font-size:14px;padding-top:4px">—</div><div class="stat-label">top category</div></div>
+    </div>
+
+    <div id="linkCards"></div>
+  </div>
+
+</div>
+
+<!-- Setup modal -->
+<div class="modal-bg" id="modalBg" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <h3>Google Sheets setup</h3>
+    <p class="modal-sub">One-time, 3 minutes. Then it works forever.</p>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <strong>Create your Google Sheet</strong>
+        <p>Go to sheets.google.com, create a new sheet named "My CS Resources".<br/>In Row 1 paste these headers exactly:</p>
+        <div class="code-block">URL	Title	Category	Description	Priority	Domain	Date Added</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <strong>Open Apps Script</strong>
+        <p>In your sheet, click <strong>Extensions → Apps Script</strong>. Delete everything there.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <strong>Paste this code</strong>
+        <button class="btn-copy-code" onclick="copyScript()">Copy code</button>
+        <div class="code-block" id="scriptCode">function doPost(e) {
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getActiveSheet();
+  const data = JSON.parse(e.postData.contents);
+  data.rows.forEach(row => sheet.appendRow(row));
+  return ContentService
+    .createTextOutput(
+      JSON.stringify({ status: 'ok', added: data.rows.length })
+    )
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'alive' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}</div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <strong>Deploy as Web App</strong>
+        <p>Click <strong>Save</strong> → <strong>Deploy → New Deployment</strong><br/>
+        Type: <strong>Web App</strong><br/>
+        Execute as: <strong>Me</strong><br/>
+        Who has access: <strong>Anyone</strong><br/>
+        Click <strong>Deploy</strong> and authorize when asked.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <strong>Copy the Web App URL</strong>
+        <p>You'll get a URL like:<br/><code style="font-size:10px;color:var(--accent)">https://script.google.com/macros/s/ABC.../exec</code><br/>Paste it into the connection box on the main page and click Test.</p>
+      </div>
+    </div>
+
+    <button class="modal-close" onclick="closeModal()">Done — close guide</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const APPS_SCRIPT = `function doPost(e) {
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    var body = '';
+    if (e.postData && e.postData.contents) {
+      body = e.postData.contents;
+    } else if (e.parameter && e.parameter.payload) {
+      body = e.parameter.payload;
+    } else {
+      body = '{"rows":[]}';
+    }
+    var data = JSON.parse(body);
+    var rows = data.rows || [];
+    rows.forEach(function(row) { sheet.appendRow(row); });
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'ok', added: rows.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch(err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'alive' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+let results = [];
+const URL_REGEX = /https?:\/\/[^\s\)\]\>"',\n]+/gi;
+
+// Persist URL in localStorage
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = localStorage.getItem('linkdrop_webhook');
+  if (saved) {
+    document.getElementById('webhookUrl').value = saved;
+    setConnState('ok');
+    document.getElementById('setupHint').style.display = 'none';
+  }
+});
+// Load LLM settings if present
+window.addEventListener('DOMContentLoaded', () => {
+  const provider = localStorage.getItem('linkdrop_llm_provider');
+  const endpoint = localStorage.getItem('linkdrop_llm_endpoint');
+  const key = localStorage.getItem('linkdrop_llm_key');
+  if (provider) document.getElementById('llmProvider').value = provider;
+  if (endpoint) document.getElementById('llmEndpoint').value = endpoint;
+  if (key) document.getElementById('llmKey').value = key;
+});
+
+function onUrlInput() {
+  const val = document.getElementById('webhookUrl').value.trim();
+  if (val) {
+    localStorage.setItem('linkdrop_webhook', val);
+    document.getElementById('setupHint').style.display = 'none';
+  } else {
+    document.getElementById('setupHint').style.display = 'block';
+  }
+  setConnState('none');
+}
+
+function onLLMInput() {
+  const provider = document.getElementById('llmProvider').value || '';
+  const endpoint = document.getElementById('llmEndpoint').value.trim() || '';
+  const key = document.getElementById('llmKey').value.trim() || '';
+  localStorage.setItem('linkdrop_llm_provider', provider);
+  localStorage.setItem('linkdrop_llm_endpoint', endpoint);
+  localStorage.setItem('linkdrop_llm_key', key);
+}
+
+function setConnState(state) {
+  const dot = document.getElementById('connDot');
+  const lbl = document.getElementById('connStatus');
+  const card = document.getElementById('setupCard');
+  dot.className = 'conn-dot' + (state === 'ok' ? ' ok' : state === 'err' ? ' err' : '');
+  lbl.textContent = state === 'ok' ? 'connected' : state === 'err' ? 'connection failed' : 'not tested';
+  card.className = 'setup-card' + (state === 'ok' ? ' connected' : state === 'err' ? ' conn-error' : '');
+}
+
+async function testConnection() {
+  const url = document.getElementById('webhookUrl').value.trim();
+  if (!url) { showToast('Paste your Web App URL first'); return; }
+  document.getElementById('connStatus').textContent = 'testing...';
+  if (url.includes('script.google.com') && url.endsWith('/exec')) {
+    setConnState('ok');
+    localStorage.setItem('linkdrop_webhook', url);
+    showToast('URL saved! Paste links and analyze to confirm it works.');
+  } else {
+    setConnState('err');
+    showToast('URL must contain script.google.com and end with /exec');
+  }
+}
+
+function extractUrls(text) {
+  const raw = text.match(URL_REGEX) || [];
+  return [...new Set(raw.map(u => u.replace(/[.,;!?]+$/, '')))];
+}
+
+function domainOf(url) {
+  try {
+    const h = new URL(url).hostname.replace('www.', '');
+    if (h.includes('github.com')) return 'GitHub';
+    if (h.includes('docs.google.com')) return 'Google Docs';
+    if (h.includes('drive.google.com')) return 'Google Drive';
+    if (h.includes('youtube.com') || h.includes('youtu.be')) return 'YouTube';
+    if (h.includes('notion.so')) return 'Notion';
+    if (h.includes('medium.com')) return 'Medium';
+    if (h.includes('leetcode.com')) return 'LeetCode';
+    if (h.includes('geeksforgeeks.org')) return 'GFG';
+    return h.split('.').slice(-2, -1)[0] || h;
+  } catch { return 'link'; }
+}
+
+function setProgress(pct, msg) {
+  document.getElementById('progressWrap').style.display = 'block';
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressText').textContent = msg;
+}
+
+function setStatus(msg) { document.getElementById('actionStatus').textContent = msg; }
+
+async function analyzeWithLLM(urls) {
+  const prompt = `You are a link analyzer for a computer engineering student. Given these URLs, return ONLY a valid JSON array — no markdown, no backticks, no explanation.
+
+Each object must have exactly these keys:
+{"url":"exact url as given","title":"descriptive title max 7 words","category":"one of: DSA, System Design, AI/ML, Web Dev, GitHub Repo, Course/Tutorial, Roadmap, Resource Sheet, Tech Blog, Tool, Other","description":"one clear sentence about this resource","priority":"high or medium or low"}
+
+URLs:
+${urls.map((u, i) => `${i + 1}. ${u}`).join('\n')}
+
+Return ONLY the JSON array. Nothing else.`;
+
+  const customEndpoint = document.getElementById('llmEndpoint').value.trim();
+  const apiKey = document.getElementById('llmKey').value.trim();
+  const provider = document.getElementById('llmProvider').value || '';
+
+  // If the user provided a custom endpoint, prefer that (use Bearer auth if key provided)
+  if (customEndpoint) {
+    try {
+      const res = await fetch(customEndpoint, {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, apiKey ? { 'Authorization': 'Bearer ' + apiKey } : {}),
+        body: JSON.stringify({ prompt, max_tokens: 1000 })
+      });
+      const data = await res.json();
+      // Try common response shapes
+      let text = '';
+      if (typeof data === 'string') text = data;
+      else if (data.output_text) text = data.output_text;
+      else if (data.choices && data.choices[0]) text = data.choices[0].text || (data.choices[0].message && data.choices[0].message.content) || '';
+      else if (data.result && data.result.output && data.result.output[0] && data.result.output[0].content) {
+        // Some LLMs return a content array
+        const c = data.result.output[0].content;
+        text = Array.isArray(c) ? c.map(x => x.text || x.content || '').join('') : (c.text || c.content || '');
+      }
+      const clean = text.replace(/```json|```/g, '').trim();
+      return JSON.parse(clean);
+    } catch (e) {
+      throw new Error('LLM call failed: ' + e.toString());
+    }
+  }
+
+  // Fallback: if provider explicitly 'groq' but no endpoint specified, try a common Groq outputs endpoint
+  if (provider === 'groq' && apiKey && !customEndpoint) {
+    try {
+      const res = await fetch('https://api.groq.ai/v1/outputs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+        body: JSON.stringify({
+          model: 'groq-1',
+          input: prompt
+        })
+      });
+      const data = await res.json();
+      // groq response often in data.output[0].content
+      let text = '';
+      if (data.output && data.output[0]) {
+        const out = data.output[0];
+        if (typeof out === 'string') text = out;
+        else if (out.content) text = Array.isArray(out.content) ? out.content.map(c => c.text || c).join('') : (out.content.text || '');
+      }
+      const clean = text.replace(/```json|```/g, '').trim();
+      return JSON.parse(clean);
+    } catch (e) {
+      // fallback to anthropic if groq call fails
+      console.warn('Groq call failed, falling back to Anthropic', e);
+    }
+  }
+
+  // Final fallback: Anthropic (original behavior)
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+    const data = await res.json();
+    const text = (data.content || []).map(b => b.text || '').join('');
+    const clean = text.replace(/```json|```/g, '').trim();
+    return JSON.parse(clean);
+  } catch (e) {
+    throw new Error('Anthropic call failed: ' + e.toString());
+  }
+}
+
+async function pushToSheets(rows) {
+  const baseUrl = document.getElementById('webhookUrl').value.trim();
+  if (!baseUrl) return false;
+  const today = new Date().toLocaleDateString('en-IN');
+  const payload = {
+    rows: rows.map(r => [r.url, r.title, r.category, r.description, r.priority, domainOf(r.url), today])
+  };
+  // GET request with payload as query param — bypasses CORS completely
+  const url = baseUrl + '?payload=' + encodeURIComponent(JSON.stringify(payload));
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    return data.status === 'ok';
+  } catch(e) {
+    return false;
+  }
+}
+
+async function startFlow() {
+  const raw = document.getElementById('rawInput').value.trim();
+  if (!raw) { showToast('Paste something first'); return; }
+
+  const urls = extractUrls(raw);
+  if (!urls.length) { showToast('No URLs found in that text'); return; }
+
+  const hasSheet = !!document.getElementById('webhookUrl').value.trim();
+
+  results = urls.map(url => ({ url, title: '', category: '', description: '', priority: '', status: 'pending' }));
+  document.getElementById('mainBtn').disabled = true;
+  document.getElementById('resultsSection').style.display = 'block';
+  renderAllCards();
+  updateStats();
+  setProgress(5, `Found ${urls.length} URL${urls.length > 1 ? 's' : ''} — sending to AI...`);
+
+  const BATCH = 5;
+  const analyzed = [];
+
+  for (let i = 0; i < urls.length; i += BATCH) {
+    const batch = urls.slice(i, i + BATCH);
+    const idxs = batch.map((_, k) => i + k);
+    idxs.forEach(idx => { results[idx].status = 'analyzing'; updateCard(idx); });
+    setProgress(10 + Math.round((i / urls.length) * 60), `Analyzing ${i + 1}–${Math.min(i + BATCH, urls.length)} of ${urls.length}...`);
+
+    try {
+      const items = await analyzeWithLLM(batch);
+      items.forEach((item, k) => {
+        const idx = idxs[k];
+        if (idx === undefined) return;
+        results[idx] = { ...results[idx], ...item, status: 'analyzed' };
+        analyzed.push(results[idx]);
+        updateCard(idx);
+      });
+    } catch(e) {
+      idxs.forEach(idx => { results[idx].status = 'error'; updateCard(idx); });
+    }
+    updateStats();
+  }
+
+  if (analyzed.length && hasSheet) {
+    setProgress(88, `Appending ${analyzed.length} rows to Google Sheets...`);
+    const ok = await pushToSheets(analyzed);
+    if (ok) {
+      analyzed.forEach(r => { r.status = 'saved'; });
+      results.forEach((r, i) => { if (r.status === 'analyzed') { r.status = 'saved'; updateCard(i); } });
+      setProgress(100, `Done — ${analyzed.length} link${analyzed.length > 1 ? 's' : ''} appended to your Google Sheet`);
+      setConnState('ok');
+      showToast(`${analyzed.length} links saved to your sheet!`);
+    } else {
+      setProgress(100, 'Analyzed but Google Sheets save failed — check your URL');
+      showToast('Sheets save failed — check connection');
+    }
+  } else if (!hasSheet) {
+    setProgress(100, `Analyzed ${analyzed.length} links — add your Sheets URL to save them`);
+    showToast('Analysis done. Add your Sheets URL to save.');
+  }
+
+  updateStats();
+  document.getElementById('mainBtn').disabled = false;
+}
+
+function renderAllCards() {
+  document.getElementById('linkCards').innerHTML = results.map((r, i) => cardHTML(i, r)).join('');
+}
+
+function updateCard(idx) {
+  const el = document.getElementById(`lc-${idx}`);
+  if (el) el.outerHTML = cardHTML(idx, results[idx]);
+}
+
+function cardHTML(idx, r) {
+  const stCls = r.status === 'saved' ? 'saved' : r.status === 'analyzing' ? 'analyzing' : r.status === 'error' ? 'err' : '';
+  const bdgCls = r.status === 'saved' ? 'badge-saved' : r.status === 'analyzing' ? 'badge-analyzing' : r.status === 'error' ? 'badge-error' : 'badge-pending';
+  const bdgTxt = r.status === 'saved' ? 'saved to sheet' : r.status === 'analyzing' ? 'analyzing...' : r.status === 'analyzed' ? 'analyzed' : r.status === 'error' ? 'error' : 'pending';
+  const spinner = r.status === 'analyzing' ? '<div class="spinner"></div>' : `<span class="card-badge ${bdgCls}">${bdgTxt}</span>`;
+  const priCls = r.priority === 'high' ? 'high' : r.priority === 'low' ? 'low' : '';
+  return `<div class="link-card ${stCls}" id="lc-${idx}">
+    <div class="card-inner">
+      <div class="card-body">
+        <div class="card-title">${r.title || domainOf(r.url)}</div>
+        <div class="card-url">${r.url}</div>
+        ${r.description ? `<div class="card-desc">${r.description}</div>` : ''}
+        <div class="card-tags">
+          ${r.category ? `<span class="tag cat">${r.category}</span>` : ''}
+          ${r.priority ? `<span class="tag ${priCls}">${r.priority} priority</span>` : ''}
+          <span class="tag">${domainOf(r.url)}</span>
+        </div>
+      </div>
+      ${spinner}
+    </div>
+  </div>`;
+}
+
+function updateStats() {
+  document.getElementById('statTotal').textContent = results.length;
+  document.getElementById('statSaved').textContent = results.filter(r => r.status === 'saved').length;
+  document.getElementById('statHigh').textContent = results.filter(r => r.priority === 'high').length;
+  const cats = {};
+  results.forEach(r => { if (r.category) cats[r.category] = (cats[r.category] || 0) + 1; });
+  const top = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+  document.getElementById('statCat').textContent = top ? top[0] : '—';
+}
+
+function clearAll() {
+  document.getElementById('rawInput').value = '';
+  document.getElementById('resultsSection').style.display = 'none';
+  document.getElementById('progressWrap').style.display = 'none';
+  results = [];
+  setStatus('');
+}
+
+function openSheet() {
+  const url = document.getElementById('webhookUrl').value.trim();
+  if (url) window.open(url.replace('/exec', ''), '_blank');
+  else showToast('Add your Sheets URL first');
+}
+
+function openModal() { document.getElementById('modalBg').classList.add('open'); }
+function closeModal() { document.getElementById('modalBg').classList.remove('open'); }
+function closeModalOutside(e) { if (e.target === document.getElementById('modalBg')) closeModal(); }
+
+function copyScript() {
+  navigator.clipboard.writeText(APPS_SCRIPT).then(() => showToast('Code copied!')).catch(() => showToast('Copy failed'));
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('visible');
+  setTimeout(() => t.classList.remove('visible'), 2800);
+}
+</script>
+</body>
+</html>
